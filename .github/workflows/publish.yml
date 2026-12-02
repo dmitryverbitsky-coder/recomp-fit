@@ -1,6 +1,11 @@
 name: Publish RECOMP.FIT
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - recomp-web.zip
+      - .github/workflows/publish.yml
 permissions:
   contents: read
 jobs:
@@ -8,53 +13,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - name: Fetch and verify the approved public build
+      - name: Check out the public build bundle
+        uses: actions/checkout@v6
+      - name: Verify and extract the bundle
         run: |
-          python3 - <<'PY'
-          import hashlib
-          import json
-          import re
-          from concurrent.futures import ThreadPoolExecutor
-          from pathlib import Path
-          from urllib.request import urlopen
-
-          source = 'https://recomp-fit-verbitsky.auburnoats256.chatgpt.site/'
-          root = Path('dist')
-          root.mkdir()
-
-          def digest(data):
-              return hashlib.sha256(data).hexdigest()
-
-          def get(path):
-              with urlopen(source + path, timeout=40) as response:
-                  return response.read()
-
-          worker = get('sw.js')
-          if digest(worker) != 'f9d125c438a4ff8005d5740952c4761c585461f33f283e97eb1a7e29b2c156fd':
-              raise SystemExit('Unexpected service worker checksum')
-          assets_match = re.search(rb'^const FILES = (\[.*\]);$', worker, re.MULTILINE)
-          assets = json.loads(assets_match[1])
-          if len(assets) != 233 or len(set(assets)) != len(assets):
-              raise SystemExit('Unexpected asset list')
-
-          def copy(path):
-              if not re.fullmatch(r'\./(?:[a-zA-Z0-9._-]+/)*[a-zA-Z0-9._-]+', path):
-                  raise ValueError(f'Invalid asset path: {path}')
-              relative = path[2:]
-              if any(part.startswith('.') for part in relative.split('/')):
-                  raise ValueError(f'Invalid asset path: {path}')
-              data = worker if relative == 'sw.js' else get(relative)
-              target = root / relative
-              target.parent.mkdir(parents=True, exist_ok=True)
-              target.write_bytes(data)
-              return f'{digest(data)}  {path}\n'
-
-          with ThreadPoolExecutor(max_workers=8) as pool:
-              fingerprint = ''.join(pool.map(copy, sorted([*assets, './sw.js'])))
-          if digest(fingerprint.encode()) != '1b27bd8bb196199b6d2b6a608fd84de48ae431ff693bbe8409fb598db75a0069':
-              raise SystemExit('Unexpected build checksum')
-          print('Verified 234 public RECOMP assets.')
-          PY
+          echo '99e8ea7526b45d3c71439a81a260faa3d7d1b4ea0c607649e0164832b7f356fd  recomp-web.zip' | sha256sum --check
+          unzip -q recomp-web.zip -d dist
+          test -f dist/index.html
+          test -f dist/sw.js
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4
         with:
